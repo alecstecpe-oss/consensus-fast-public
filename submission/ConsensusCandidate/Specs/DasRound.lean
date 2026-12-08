@@ -281,8 +281,10 @@ that its steps read the committee from the instance argument instead of rebuildi
     localStep := fun _ s => s
     asksActivate := fun _ s => (s, participants.map dealId)
     -- the secret does not depend on the proposal: deal as soon as the round is activated, so that
-    -- the sharing overlaps with the reliable broadcast that produces the proposal
-    asksDeal := fun _ s => (s, [[]])
+    -- the sharing overlaps with the reliable broadcast that produces the proposal. The request is
+    -- repeated only until the node has learned of its own deal: a learned deal exists
+    -- (`asks_deliv_deal_valid`), and every request is charged in the step that makes it
+    asksDeal := fun nid s => (s, if nid ∈ s.dealSet then [] else [[]])
     asksReconstruct := fun _ s =>
       (s, if s.icgOutput.isSome then s.dealSet.map dealId else [])
     asksCallEval := fun _ s =>

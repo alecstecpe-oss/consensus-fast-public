@@ -809,6 +809,22 @@ end BrachaNode
 
 namespace AsksState
 
+/-- A batch of deal requests never removes a deal. -/
+theorem mem_dealAll_of_mem (nid : ℕ) {d : DealId} :
+    ∀ (tags : List ByteString) (st : AsksState), d ∈ st.deals → d ∈ (st.dealAll nid tags).deals := by
+  intro tags
+  induction tags with
+  | nil => exact fun _ h => h
+  | cons t tags ih =>
+    intro st hs
+    have hstep : st.dealAll nid (t :: tags) = (if (nid, (nid, t)) ∈ st.activations ∧
+        (nid, t) ∉ st.deals then st.deal (nid, t) else st).dealAll nid tags := rfl
+    rw [hstep]
+    refine ih _ ?_
+    split_ifs
+    · exact List.mem_cons_of_mem _ hs
+    · exact hs
+
 theorem mem_dealAll (nid : ℕ) {tag : ByteString} :
     ∀ (tags : List ByteString) (st : AsksState), tag ∈ tags →
       (nid, (nid, tag)) ∈ st.activations → (nid, tag) ∈ (st.dealAll nid tags).deals := by
@@ -1555,19 +1571,25 @@ theorem asksActivate_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     List.mem_map.2 ⟨k, hk, rfl⟩, rfl⟩⟩)
 
 omit [ConsensusNodeAssump] in
-/-- Dealing the secret of an activated round. -/
+/-- Dealing the secret of an activated round. A node requests its deal until it has learned of
+it (`DasRound.impl`); once it has, the deal exists already (`hd`). -/
 theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     (hr : r ∈ (xnode f st nid).2.activated)
-    (ha : (nid, (nid, instFrame r [])) ∈ st.asks.activations) :
+    (ha : (nid, (nid, instFrame r [])) ∈ st.asks.activations)
+    (hd : nid ∈ (tnode f st nid r).dealSet → (nid, instFrame r []) ∈ st.asks.deals) :
     (nid, instFrame r []) ∈ ((J.troX f).icgM.doAsksDeal nid st).asks.deals := by
   have h : ((J.troX f).icgM.doAsksDeal nid st).asks =
       st.asks.dealAll nid ((J.troX f).asksDeal nid (xnode f st nid)).2 := rfl
   rw [h]
+  by_cases hk : nid ∈ (tnode f st nid r).dealSet
+  · exact AsksState.mem_dealAll_of_mem nid _ _ (hd hk)
   refine AsksState.mem_dealAll nid _ _ ?_ ha
   change _ ∈ (J.asksDeal nid (xnode f st nid).1).2.map protoFrame ++
     ((DasRound.impl f).callAll (DasRound.impl f).asksDeal instFrame nid (xnode f st nid).2).2
   rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
   refine .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨[], ?_, rfl⟩⟩)
+  show [] ∈ (if nid ∈ (tnode f st nid r).dealSet then ([] : List ByteString) else [[]])
+  rw [if_neg hk]
   exact List.mem_singleton_self _
 
 omit [ConsensusNodeAssump] in
@@ -2110,9 +2132,12 @@ theorem phase_deal (hfair : FairNetworkTrace (J.troX f).icgM m bigStep smallStep
   refine bounded_eventual_imp hfair.sgt ?_ (eventually_asksDeal hfair)
   intro s s' hv _ h hact ⟨haa, _⟩ n hn1 hn2
   obtain ⟨t, hst, hts⟩ := h n hn1 hn2
+  have hvt := valid_reach_valid hv hst
   exact asks_deal_mono (asks_reach f hts)
     (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2)
-      ((haa.reach f hst) n n hn1 hn2 hn1))
+      ((haa.reach f hst) n n hn1 hn2 hn1)
+      (fun hk => (asks_deliv_deal_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _
+        ((tf_dealSet f RT hvt n n r).1 hk)).2.2))
 
 include RT in
 /-- The deals of honest dealers are learned of by every honest node. -/
