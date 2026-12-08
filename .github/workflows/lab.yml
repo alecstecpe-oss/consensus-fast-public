@@ -16,6 +16,10 @@ on:
         description: run (prova + simulação) ou check (só prova e extração)
         required: true
         default: run
+      trace:
+        description: 'rastro opcional: <cenário> <índices de decoy>, ex. honest-behaving-n7 0 20'
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -33,6 +37,10 @@ jobs:
           ref: ${{ inputs.candidate_ref }}
           path: candidate
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: lab
+          persist-credentials: false
       - name: Setup
         working-directory: trusted
         run: bash scripts/setup.sh
@@ -48,6 +56,14 @@ jobs:
           else
             python3 scripts/run.py --mode dev --submission "$GITHUB_WORKSPACE/candidate/submission" --work .work/lab
           fi
+      - name: Rastro de execuções escolhidas
+        if: inputs.trace != '' && steps.avaliar.outcome == 'success'
+        continue-on-error: true
+        working-directory: trusted
+        run: |
+          python3 "$GITHUB_WORKSPACE/lab/lab/trace.py" .work/lab ${{ inputs.trace }}
+          mkdir -p "$GITHUB_WORKSPACE/traces"
+          for d in .work/lab/simulation/trace-*; do tar -C "$(dirname "$d")" -cf - "$(basename "$d")" | zstd -q -19 -o "$GITHUB_WORKSPACE/traces/$(basename "$d").tar.zst"; done
       - name: Coletar diagnósticos
         if: always()
         working-directory: trusted
@@ -66,6 +82,8 @@ jobs:
             trusted/.work/lab/*.json
             trusted/.work/check-lab/*.json
             trusted/.work/check-lab/*.log
+            trusted/.work/lab/trace-*.log
+            traces/
       - name: Falhar se a avaliação falhou
         if: steps.avaliar.outcome != 'success'
         run: exit 1
