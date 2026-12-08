@@ -1,0 +1,71 @@
+# Laboratório do fork (alecstecpe-oss): roda o avaliador oficial, em modo dev (sementes públicas), sobre um ramo
+# candidato. Não faz parte de nenhuma submissão: os ramos candidatos partem da revisão do desafio e só mudam submission/.
+name: lab
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Ramo ou commit candidato (usa só a pasta submission/ dele)
+        required: true
+        default: main
+      trusted_ref:
+        description: Revisão do harness do desafio
+        required: true
+        default: a65420b8be33453af0ca9bbd884778f6604d3baf
+      mode:
+        description: run (prova + simulação) ou check (só prova e extração)
+        required: true
+        default: run
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.trusted_ref }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          path: candidate
+          persist-credentials: false
+      - name: Setup
+        working-directory: trusted
+        run: bash scripts/setup.sh
+      - name: Persist pinned Lean PATH
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Avaliar (dev, sementes públicas)
+        id: avaliar
+        continue-on-error: true
+        working-directory: trusted
+        run: |
+          if [ "${{ inputs.mode }}" = "check" ]; then
+            bash verifier/check.sh --local "$GITHUB_WORKSPACE/candidate/submission" --work .work/check-lab
+          else
+            python3 scripts/run.py --mode dev --submission "$GITHUB_WORKSPACE/candidate/submission" --work .work/lab
+          fi
+      - name: Coletar diagnósticos
+        if: always()
+        working-directory: trusted
+        run: python3 scripts/collect_diagnostics.py || true
+      - name: Enviar resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+          path: |
+            trusted/scripts/score.json
+            trusted/results/
+            trusted/diagnostics/
+            trusted/.work/lab/*.json
+            trusted/.work/check-lab/*.json
+            trusted/.work/check-lab/*.log
+      - name: Falhar se a avaliação falhou
+        if: steps.avaliar.outcome != 'success'
+        run: exit 1
