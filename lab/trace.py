@@ -23,11 +23,10 @@ def main():
     cfg = (configs / (sid + ".cfg")).read_text()
     kv = dict(line.split(" = ", 1) for line in cfg.splitlines() if " = " in line)
     seeds = kv["seeds"].split(",")
-    decoys = kv["faulty_set"].split("=", 1)[1].split(";")
     for k in idxs:
         v = dict(kv)
-        v.update(trace="true", trace_split="true", runs="1", max_runs="1", jobs="1",
-                 seeds=seeds[k], faulty_set="runs=" + decoys[k])
+        # `seeds` lists execution indices; the faulty set of execution k stays the k-th of the full list
+        v.update(trace="true", trace_split="true", runs="1", max_runs="1", jobs="1", seeds=seeds[k])
         name = f"trace-{sid}-{k}"
         (configs / (name + ".cfg")).write_text("".join(f"{a} = {b}\n" for a, b in sorted(v.items())))
         binary = ROOT / "simulator/src/build/sim"
